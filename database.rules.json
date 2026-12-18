@@ -1,0 +1,47 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "presence": {
+      ".read": "auth != null",
+      "$uid": {
+        "$tabId": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "!newData.exists() || (newData.hasChildren(['state', 'ts']) && (newData.child('state').val() === 'online' || newData.child('state').val() === 'waiting' || newData.child('state').val() === 'chatting') && newData.child('ts').isNumber())"
+        }
+      }
+    },
+    "rooms": {
+      "$roomId": {
+        ".read": "false",
+        ".write": "false",
+        "members": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && (!data.exists() && (newData.val() === 'a' || newData.val() === 'b'))"
+          }
+        },
+        "meta": {
+          ".read": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists()",
+          ".write": "auth != null && (!data.exists() || root.child('rooms').child($roomId).child('members').child(auth.uid).exists())",
+          ".validate": "!newData.exists() || (newData.hasChildren(['status', 'createdAt']) && (newData.child('status').val() === 'active' || newData.child('status').val() === 'ended') && newData.child('createdAt').isNumber())"
+        },
+        "slots": {
+          ".read": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists()",
+          "$slot": {
+            ".write": "auth != null && ($slot === 'a' || $slot === 'b') && root.child('rooms').child($roomId).child('members').child(auth.uid).val() === $slot",
+            ".validate": "!newData.exists() || (newData.hasChildren(['joined', 'left', 'typing']) && newData.child('joined').isBoolean() && newData.child('left').isBoolean() && newData.child('typing').isBoolean())"
+          }
+        },
+        "messages": {
+          ".read": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists()",
+          ".indexOn": ["ts"],
+          "$msgId": {
+            ".write": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists() && ((!data.exists() && newData.child('slot').val() === root.child('rooms').child($roomId).child('members').child(auth.uid).val()) || (!newData.exists() && root.child('rooms').child($roomId).child('meta').child('status').val() === 'ended'))",
+            ".validate": "!newData.exists() || (newData.hasChildren(['slot', 'text', 'ts', 'clientMsgId']) && (newData.child('slot').val() === 'a' || newData.child('slot').val() === 'b') && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 500 && newData.child('ts').isNumber() && newData.child('clientMsgId').isString() && newData.child('clientMsgId').val().length <= 64)"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Dhaka College Strangers",
+  "description": "Anonymous real-time stranger chat built for Bangladesh. Talk 1-on-1 with a real human in Bangla or English with ephemeral chats and zero accounts required.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

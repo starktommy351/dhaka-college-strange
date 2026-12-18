@@ -1,0 +1,435 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted allowlist entry granting access to the /admin moderation console.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "superadmin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "createdAt"]
+    },
+    "BanRecord": {
+      "title": "BanRecord",
+      "description": "Warning or ban record assigned to an anonymous user UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["warning", "temp_1h", "temp_24h", "permanent"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "reportCount": {
+          "type": "integer"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "reason", "severity", "active", "reportCount", "createdBy", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global moderation, anti-abuse, and announcement settings managed by admins.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "linkFilterEnabled": {
+          "type": "boolean"
+        },
+        "phoneFilterEnabled": {
+          "type": "boolean"
+        },
+        "requirePhoneOtp": {
+          "type": "boolean"
+        },
+        "messageCooldownMs": {
+          "type": "integer"
+        },
+        "maxMessageLength": {
+          "type": "integer"
+        },
+        "maxMatchesPerMinute": {
+          "type": "integer"
+        },
+        "autoBanThreshold": {
+          "type": "integer"
+        },
+        "bannedWords": {
+          "type": "array"
+        },
+        "announcementEn": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "announcementBn": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "maintenanceMode",
+        "linkFilterEnabled",
+        "phoneFilterEnabled",
+        "requirePhoneOtp",
+        "messageCooldownMs",
+        "maxMessageLength",
+        "maxMatchesPerMinute",
+        "autoBanThreshold",
+        "bannedWords",
+        "announcementEn",
+        "announcementBn",
+        "updatedAt"
+      ]
+    },
+    "DailyStats": {
+      "title": "DailyStats",
+      "description": "Aggregate daily chat, message, and report counters keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "totalChats": {
+          "type": "integer"
+        },
+        "totalMessages": {
+          "type": "integer"
+        },
+        "totalReports": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["date", "totalChats", "totalMessages", "totalReports", "updatedAt"]
+    },
+    "MatchQueueEntry": {
+      "title": "MatchQueueEntry",
+      "description": "Atomic matchmaking queue ticket for a user seeking a random stranger.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "matched", "cancelled"]
+        },
+        "roomId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "slot": {
+          "type": "string",
+          "enum": ["a", "b", ""]
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "bn", "any"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAtMs": {
+          "type": "integer"
+        }
+      },
+      "required": ["uid", "status", "roomId", "slot", "language", "createdAt", "updatedAt", "expiresAtMs"]
+    },
+    "BlockedPair": {
+      "title": "BlockedPair",
+      "description": "Hashed pair key preventing recent rematches between users who blocked or reported each other.",
+      "type": "object",
+      "properties": {
+        "creatorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAtMs": {
+          "type": "integer"
+        }
+      },
+      "required": ["creatorId", "createdAt", "expiresAtMs"]
+    },
+    "ReportRecord": {
+      "title": "ReportRecord",
+      "description": "Snapshot of up to the last 50 messages retained exclusively when a user reports a chat.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportedId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reason": {
+          "type": "string",
+          "enum": ["harassment", "nudity", "spam", "scam", "underage", "other"]
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "messages": {
+          "type": "array"
+        },
+        "messageCount": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "dismissed", "warned", "banned"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "reporterId",
+        "reportedId",
+        "reason",
+        "details",
+        "messages",
+        "messageCount",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PresenceRecord": {
+      "title": "PresenceRecord",
+      "description": "Anonymous live presence heartbeat used when Realtime Database URL is not configured.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["online", "waiting", "chatting"]
+        },
+        "tabCount": {
+          "type": "integer"
+        },
+        "lastSeenMs": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "state", "tabCount", "lastSeenMs", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Ephemeral two-person chat room (unreadable by admins). Uses anonymous slot labels a/b in UI.",
+      "type": "object",
+      "properties": {
+        "memberIds": {
+          "type": "array"
+        },
+        "slotAMember": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slotBMember": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "ended"]
+        },
+        "typingA": {
+          "type": "boolean"
+        },
+        "typingB": {
+          "type": "boolean"
+        },
+        "leftA": {
+          "type": "boolean"
+        },
+        "leftB": {
+          "type": "boolean"
+        },
+        "reported": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "memberIds",
+        "slotAMember",
+        "slotBMember",
+        "status",
+        "typingA",
+        "typingB",
+        "leftA",
+        "leftB",
+        "reported",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Ephemeral plain-text message inside a chat room (max 500 chars, no UID field exposed).",
+      "type": "object",
+      "properties": {
+        "slot": {
+          "type": "string",
+          "enum": ["a", "b"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "clientMsgId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["slot", "text", "clientMsgId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin UID allowlist."
+    },
+    "/bans/{userId}": {
+      "schema": { "$ref": "#/entities/BanRecord" },
+      "description": "Active and historical warnings and bans."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global application settings (document id: global)."
+    },
+    "/stats/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyStats" },
+      "description": "Daily aggregate counters."
+    },
+    "/matchQueue/{userId}": {
+      "schema": { "$ref": "#/entities/MatchQueueEntry" },
+      "description": "Race-condition safe waiting queue."
+    },
+    "/blockedPairs/{pairId}": {
+      "schema": { "$ref": "#/entities/BlockedPair" },
+      "description": "Hashed pair IDs to skip recent blocked/reported rematches."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportRecord" },
+      "description": "Retained snapshots of up to 50 messages for reported chats only."
+    },
+    "/presence/{userId}": {
+      "schema": { "$ref": "#/entities/PresenceRecord" },
+      "description": "Anonymous presence heartbeat fallback when RTDB URL is not set."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Ephemeral 1-on-1 chat rooms (denied to admins)."
+    },
+    "/rooms/{roomId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Ephemeral chat messages inside a room."
+    }
+  }
+}

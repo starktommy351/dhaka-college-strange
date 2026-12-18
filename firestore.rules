@@ -1,0 +1,497 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Primitives
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(id) {
+      return id is string && id.size() == 10 && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'starktommy351@gmail.com')
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (no existing()/diff() inside helpers)
+    // ------------------------------------------------------------------
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && isValidId(data.uid)
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254))
+        && data.role in ['admin', 'superadmin']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBanRecord(data) {
+      return data.keys().hasAll(['userId', 'reason', 'severity', 'active', 'reportCount', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'reason', 'severity', 'active', 'reportCount', 'createdBy', 'createdAt', 'expiresAt'])
+        && isValidId(data.userId)
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+        && data.severity in ['warning', 'temp_1h', 'temp_24h', 'permanent']
+        && data.active is bool
+        && data.reportCount is int && data.reportCount >= 0 && data.reportCount <= 10000
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp);
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'maintenanceMode',
+          'linkFilterEnabled',
+          'phoneFilterEnabled',
+          'requirePhoneOtp',
+          'messageCooldownMs',
+          'maxMessageLength',
+          'maxMatchesPerMinute',
+          'autoBanThreshold',
+          'bannedWords',
+          'announcementEn',
+          'announcementBn',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'maintenanceMode',
+          'linkFilterEnabled',
+          'phoneFilterEnabled',
+          'requirePhoneOtp',
+          'messageCooldownMs',
+          'maxMessageLength',
+          'maxMatchesPerMinute',
+          'autoBanThreshold',
+          'bannedWords',
+          'announcementEn',
+          'announcementBn',
+          'updatedAt'
+        ])
+        && data.maintenanceMode is bool
+        && data.linkFilterEnabled is bool
+        && data.phoneFilterEnabled is bool
+        && data.requirePhoneOtp is bool
+        && data.messageCooldownMs is int && data.messageCooldownMs >= 250 && data.messageCooldownMs <= 10000
+        && data.maxMessageLength is int && data.maxMessageLength >= 50 && data.maxMessageLength <= 500
+        && data.maxMatchesPerMinute is int && data.maxMatchesPerMinute >= 1 && data.maxMatchesPerMinute <= 30
+        && data.autoBanThreshold is int && data.autoBanThreshold >= 2 && data.autoBanThreshold <= 25
+        && data.bannedWords is list && data.bannedWords.size() <= 200
+        && (data.bannedWords.size() == 0 || (data.bannedWords[0] is string && data.bannedWords[0].size() <= 64))
+        && data.announcementEn is string && data.announcementEn.size() <= 240
+        && data.announcementBn is string && data.announcementBn.size() <= 240
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyStats(data) {
+      return data.keys().hasAll(['date', 'totalChats', 'totalMessages', 'totalReports', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'totalChats', 'totalMessages', 'totalReports', 'updatedAt'])
+        && isValidDateKey(data.date)
+        && data.totalChats is int && data.totalChats >= 0 && data.totalChats <= 100000000
+        && data.totalMessages is int && data.totalMessages >= 0 && data.totalMessages <= 1000000000
+        && data.totalReports is int && data.totalReports >= 0 && data.totalReports <= 10000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchQueue(data) {
+      return data.keys().hasAll(['uid', 'status', 'roomId', 'slot', 'language', 'createdAt', 'updatedAt', 'expiresAtMs'])
+        && data.keys().hasOnly(['uid', 'status', 'roomId', 'slot', 'language', 'createdAt', 'updatedAt', 'expiresAtMs'])
+        && isValidId(data.uid)
+        && data.status in ['waiting', 'matched', 'cancelled']
+        && data.roomId is string && data.roomId.size() <= 128
+        && (data.roomId.size() == 0 || isValidId(data.roomId))
+        && data.slot in ['a', 'b', '']
+        && data.language in ['en', 'bn', 'any']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.expiresAtMs is int && data.expiresAtMs >= 0;
+    }
+
+    function isValidBlockedPair(data) {
+      return data.keys().hasAll(['creatorId', 'createdAt', 'expiresAtMs'])
+        && data.keys().hasOnly(['creatorId', 'createdAt', 'expiresAtMs'])
+        && isValidId(data.creatorId)
+        && data.createdAt is timestamp
+        && data.expiresAtMs is int && data.expiresAtMs >= 0;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'roomId',
+          'reporterId',
+          'reportedId',
+          'reason',
+          'details',
+          'messages',
+          'messageCount',
+          'status',
+          'adminNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId',
+          'reporterId',
+          'reportedId',
+          'reason',
+          'details',
+          'messages',
+          'messageCount',
+          'status',
+          'adminNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.roomId)
+        && isValidId(data.reporterId)
+        && isValidId(data.reportedId)
+        && data.reason in ['harassment', 'nudity', 'spam', 'scam', 'underage', 'other']
+        && data.details is string && data.details.size() <= 300
+        && data.messages is list && data.messages.size() <= 50
+        && (data.messages.size() == 0 || data.messages[0] is map)
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 50
+        && data.status in ['open', 'dismissed', 'warned', 'banned']
+        && data.adminNote is string && data.adminNote.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPresence(data) {
+      return data.keys().hasAll(['uid', 'state', 'tabCount', 'lastSeenMs', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'state', 'tabCount', 'lastSeenMs', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.state in ['online', 'waiting', 'chatting']
+        && data.tabCount is int && data.tabCount >= 0 && data.tabCount <= 20
+        && data.lastSeenMs is int && data.lastSeenMs >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatRoom(data) {
+      return data.keys().hasAll([
+          'memberIds',
+          'slotAMember',
+          'slotBMember',
+          'status',
+          'typingA',
+          'typingB',
+          'leftA',
+          'leftB',
+          'reported',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'memberIds',
+          'slotAMember',
+          'slotBMember',
+          'status',
+          'typingA',
+          'typingB',
+          'leftA',
+          'leftB',
+          'reported',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.memberIds is list && data.memberIds.size() == 2
+        && data.memberIds[0] is string && data.memberIds[1] is string
+        && data.memberIds[0] != data.memberIds[1]
+        && isValidId(data.slotAMember)
+        && isValidId(data.slotBMember)
+        && data.slotAMember != data.slotBMember
+        && data.status in ['active', 'ended']
+        && data.typingA is bool
+        && data.typingB is bool
+        && data.leftA is bool
+        && data.leftB is bool
+        && data.reported is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['slot', 'text', 'clientMsgId', 'createdAt'])
+        && data.keys().hasOnly(['slot', 'text', 'clientMsgId', 'createdAt'])
+        && data.slot in ['a', 'b']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && isValidId(data.clientMsgId)
+        && data.createdAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // /admins/{adminUid}
+    // ------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminUid) && isValidAdminRecord(incoming()) && incoming().uid == adminUid && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(adminUid) && isValidAdminRecord(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // ------------------------------------------------------------------
+    // /bans/{userId}
+    // ------------------------------------------------------------------
+    match /bans/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidBanRecord(incoming()) && incoming().userId == userId && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidBanRecord(incoming()) && isAdmin() && isValidId(userId) && incoming().userId == existing().userId && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['reason', 'severity', 'active', 'reportCount', 'expiresAt', 'createdBy']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ------------------------------------------------------------------
+    // /settings/{settingId}
+    // Public read for non-PII maintenance/announcement config; admin write only.
+    // ------------------------------------------------------------------
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'global';
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(settingId) && settingId == 'global' && isValidAppSettings(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidAppSettings(incoming()) && isAdmin() && isValidId(settingId) && settingId == 'global' && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly([
+        'maintenanceMode',
+        'linkFilterEnabled',
+        'phoneFilterEnabled',
+        'requirePhoneOtp',
+        'messageCooldownMs',
+        'maxMessageLength',
+        'maxMatchesPerMinute',
+        'autoBanThreshold',
+        'bannedWords',
+        'announcementEn',
+        'announcementBn',
+        'updatedAt'
+      ]);
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /stats/{dateKey}
+    // Admin read/list. Signed-in users can only increment counters by +0 or +1.
+    // ------------------------------------------------------------------
+    match /stats/{dateKey} {
+      allow get: if isAdmin() && isValidDateKey(dateKey);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidDateKey(dateKey) && isValidDailyStats(incoming())
+        && incoming().date == dateKey
+        && incoming().totalChats <= 1
+        && incoming().totalMessages <= 1
+        && incoming().totalReports <= 1
+        && incoming().updatedAt == request.time;
+      allow update: if isValidDailyStats(incoming()) && isSignedIn() && isValidDateKey(dateKey) && (
+        isAdmin() || (
+          incoming().date == existing().date
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['totalChats', 'totalMessages', 'totalReports', 'updatedAt'])
+          && incoming().totalChats >= existing().totalChats && incoming().totalChats <= existing().totalChats + 1
+          && incoming().totalMessages >= existing().totalMessages && incoming().totalMessages <= existing().totalMessages + 1
+          && incoming().totalReports >= existing().totalReports && incoming().totalReports <= existing().totalReports + 1
+        )
+      );
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /matchQueue/{userId}
+    // Race-condition safe queue with owner & matcher action branches.
+    // ------------------------------------------------------------------
+    match /matchQueue/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId || existing().status == 'waiting' || isAdmin()
+      );
+      allow list: if isSignedIn() && resource.data.status == 'waiting';
+      allow create: if isSignedIn() && isValidId(userId) && isValidMatchQueue(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().roomId == ''
+        && incoming().slot == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidMatchQueue(incoming()) && isSignedIn() && isValidId(userId) && (
+        // Owner updates own queue ticket (re-queue, cancel, or claim matched self)
+        (
+          request.auth.uid == userId
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'roomId', 'slot', 'language', 'updatedAt', 'expiresAtMs'])
+        ) ||
+        // Peer atomically claims a waiting ticket inside matchmaking transaction
+        (
+          request.auth.uid != userId
+          && existing().status == 'waiting'
+          && incoming().status == 'matched'
+          && incoming().roomId.size() >= 1
+          && incoming().slot in ['a', 'b']
+          && incoming().uid == existing().uid
+          && incoming().language == existing().language
+          && incoming().createdAt == existing().createdAt
+          && incoming().expiresAtMs == existing().expiresAtMs
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'roomId', 'slot', 'updatedAt'])
+        )
+      );
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // /blockedPairs/{pairId}
+    // No listing allowed; get allowed so matchmaking transaction skips blocked pairs.
+    // ------------------------------------------------------------------
+    match /blockedPairs/{pairId} {
+      allow get: if isSignedIn() && isValidId(pairId);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(pairId) && isValidBlockedPair(incoming())
+        && incoming().creatorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidBlockedPair(incoming()) && isSignedIn() && isValidId(pairId)
+        && existing().creatorId == request.auth.uid
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['expiresAtMs']);
+      allow delete: if isSignedIn() && isValidId(pairId) && (existing().creatorId == request.auth.uid || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // /reports/{reportId}
+    // Retained only when a user reports a chat (max 50 messages). Admin-only read/manage.
+    // ------------------------------------------------------------------
+    match /reports/{reportId} {
+      allow get: if isAdmin() && isValidId(reportId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(reportId) && isValidReport(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().reportedId != request.auth.uid
+        && incoming().status == 'open'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidReport(incoming()) && isAdmin() && isValidId(reportId)
+        && incoming().roomId == existing().roomId
+        && incoming().reporterId == existing().reporterId
+        && incoming().reportedId == existing().reportedId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // ------------------------------------------------------------------
+    // /presence/{userId}
+    // Anonymous heartbeat fallback when Realtime Database URL is absent.
+    // ------------------------------------------------------------------
+    match /presence/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.state in ['online', 'waiting', 'chatting'];
+      allow create: if isSignedIn() && isValidId(userId) && isValidPresence(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidPresence(incoming()) && isSignedIn() && isValidId(userId)
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['state', 'tabCount', 'lastSeenMs', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // /rooms/{roomId}
+    // Strictly member-only. Admins are explicitly DENIED reading normal chats.
+    // ------------------------------------------------------------------
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId) && request.auth.uid in existing().memberIds;
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(roomId) && isValidChatRoom(incoming())
+        && request.auth.uid in incoming().memberIds
+        && incoming().slotAMember in incoming().memberIds
+        && incoming().slotBMember in incoming().memberIds
+        && incoming().status == 'active'
+        && incoming().leftA == false
+        && incoming().leftB == false
+        && incoming().typingA == false
+        && incoming().typingB == false
+        && incoming().reported == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidChatRoom(incoming()) && isSignedIn() && isValidId(roomId)
+        && request.auth.uid in existing().memberIds
+        && incoming().memberIds == existing().memberIds
+        && incoming().slotAMember == existing().slotAMember
+        && incoming().slotBMember == existing().slotBMember
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Terminal state lock: once ended, only `reported` flag may flip to true
+          (
+            existing().status == 'ended'
+            && incoming().status == 'ended'
+            && incoming().reported == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reported', 'updatedAt'])
+          ) ||
+          // Active room updates
+          (
+            existing().status == 'active'
+            && (
+              // Slot A typing
+              (request.auth.uid == existing().slotAMember && incoming().diff(existing()).affectedKeys().hasOnly(['typingA', 'updatedAt'])) ||
+              // Slot B typing
+              (request.auth.uid == existing().slotBMember && incoming().diff(existing()).affectedKeys().hasOnly(['typingB', 'updatedAt'])) ||
+              // Slot A leave
+              (request.auth.uid == existing().slotAMember && incoming().leftA == true && incoming().status == 'ended' && incoming().diff(existing()).affectedKeys().hasOnly(['leftA', 'typingA', 'status', 'updatedAt'])) ||
+              // Slot B leave
+              (request.auth.uid == existing().slotBMember && incoming().leftB == true && incoming().status == 'ended' && incoming().diff(existing()).affectedKeys().hasOnly(['leftB', 'typingB', 'status', 'updatedAt'])) ||
+              // Report flag
+              (incoming().reported == true && incoming().diff(existing()).affectedKeys().hasOnly(['reported', 'updatedAt']))
+            )
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(roomId)
+        && request.auth.uid in existing().memberIds
+        && existing().status == 'ended';
+
+      // Ephemeral messages subcollection
+      match /messages/{msgId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(msgId)
+          && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds;
+        allow list: if isSignedIn() && isValidId(roomId)
+          && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds;
+        allow create: if isSignedIn() && isValidId(roomId) && isValidId(msgId)
+          && isValidChatMessage(incoming())
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'active'
+          && (
+            (incoming().slot == 'a' && get(/databases/$(database)/documents/rooms/$(roomId)).data.slotAMember == request.auth.uid) ||
+            (incoming().slot == 'b' && get(/databases/$(database)/documents/rooms/$(roomId)).data.slotBMember == request.auth.uid)
+          );
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(msgId)
+          && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'ended';
+      }
+    }
+  }
+}
