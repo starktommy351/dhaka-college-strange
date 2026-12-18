@@ -47,13 +47,20 @@ function getBrowserId(): string {
 export class StrangerSocketClient {
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
+  private connectTimeoutTimer: number | null = null;
   private disposed = false;
   private callbacks: ChatClientCallbacks;
   private browserId: string;
+  private handleOnline = () => {
+    if (!this.disposed && !this.isConnected()) {
+      this.reconnectNow();
+    }
+  };
 
   constructor(callbacks: ChatClientCallbacks) {
     this.callbacks = callbacks;
     this.browserId = getBrowserId();
+    window.addEventListener('online', this.handleOnline);
     this.connect();
   }
 
@@ -62,20 +69,72 @@ export class StrangerSocketClient {
     return `${proto}//${window.location.host}/ws`;
   }
 
+  private clearTimers(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.connectTimeoutTimer !== null) {
+      window.clearTimeout(this.connectTimeoutTimer);
+      this.connectTimeoutTimer = null;
+    }
+  }
+
+  isConnected(): boolean {
+    return Boolean(this.ws && this.ws.readyState === WebSocket.OPEN);
+  }
+
+  reconnectNow(): void {
+    if (this.disposed) return;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.callbacks.onConnectionChange(true);
+      return;
+    }
+    this.clearTimers();
+    const stale = this.ws;
+    this.ws = null;
+    if (stale) {
+      try {
+        stale.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+    this.connect();
+  }
+
   private connect(): void {
     if (this.disposed) return;
     try {
       const ws = new WebSocket(this.getWsUrl());
       this.ws = ws;
 
+      if (this.connectTimeoutTimer !== null) {
+        window.clearTimeout(this.connectTimeoutTimer);
+      }
+      this.connectTimeoutTimer = window.setTimeout(() => {
+        if (this.disposed || this.ws !== ws) return;
+        if (ws.readyState === WebSocket.CONNECTING) {
+          try {
+            ws.close();
+          } catch {
+            // Ignore close errors
+          }
+        }
+      }, 8000);
+
       ws.onopen = () => {
-        if (this.disposed) return;
+        if (this.disposed || this.ws !== ws) return;
+        if (this.connectTimeoutTimer !== null) {
+          window.clearTimeout(this.connectTimeoutTimer);
+          this.connectTimeoutTimer = null;
+        }
         this.callbacks.onConnectionChange(true);
         this.send({ type: 'hello', browserId: this.browserId });
       };
 
       ws.onmessage = (event) => {
-        if (this.disposed) return;
+        if (this.disposed || this.ws !== ws) return;
         let data: Record<string, unknown>;
         try {
           data = JSON.parse(String(event.data));
@@ -140,14 +199,24 @@ export class StrangerSocketClient {
       };
 
       ws.onclose = () => {
+        if (this.ws !== ws) return;
         this.ws = null;
+        if (this.connectTimeoutTimer !== null) {
+          window.clearTimeout(this.connectTimeoutTimer);
+          this.connectTimeoutTimer = null;
+        }
         if (this.disposed) return;
         this.callbacks.onConnectionChange(false);
         this.scheduleReconnect();
       };
 
       ws.onerror = () => {
-        ws.close();
+        if (this.ws !== ws) return;
+        try {
+          ws.close();
+        } catch {
+          // Ignore close errors
+        }
       };
     } catch {
       this.callbacks.onConnectionChange(false);
@@ -160,13 +229,17 @@ export class StrangerSocketClient {
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
-    }, 1800);
+    }, 1500);
   }
 
   private send(payload: Record<string, unknown>): boolean {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
-    this.ws.send(JSON.stringify(payload));
-    return true;
+    try {
+      this.ws.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   find(lang: 'any' | 'en' | 'bn'): boolean {
@@ -195,11 +268,14 @@ export class StrangerSocketClient {
 
   dispose(): void {
     this.disposed = true;
-    if (this.reconnectTimer !== null) {
-      window.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-    this.ws?.close();
+    window.removeEventListener('online', this.handleOnline);
+    this.clearTimers();
+    const ws = this.ws;
     this.ws = null;
+    try {
+      ws?.close();
+    } catch {
+      // Ignore close errors
+    }
   }
 }

@@ -87,6 +87,9 @@ function AppShell() {
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const lastMsgSentAtRef = useRef<number>(0);
   const unreadCountRef = useRef<number>(0);
+  const pendingFindLangRef = useRef<'any' | 'en' | 'bn' | null>(null);
+  const matchLangRef = useRef<'any' | 'en' | 'bn'>(matchLang);
+  matchLangRef.current = matchLang;
 
   const t = tCopy(lang);
   const tRef = useRef(t);
@@ -142,6 +145,11 @@ function AppShell() {
       onConnectionChange: (connected) => {
         setIsConnecting(!connected);
         setCounters((prev) => ({ ...prev, connected }));
+        if (connected && pendingFindLangRef.current) {
+          const queuedLang = pendingFindLangRef.current;
+          pendingFindLangRef.current = null;
+          client.find(queuedLang);
+        }
       },
       onCounters: setCounters,
       onSettings: (partial) => {
@@ -227,6 +235,7 @@ function AppShell() {
   const handleFindClick = () => {
     if (!acceptedAge) {
       setAgeError(true);
+      pushToast('warning', t.ageCheckError);
       return;
     }
     setAgeError(false);
@@ -239,10 +248,28 @@ function AppShell() {
       pushToast('warning', t.maintenanceTitle);
       return;
     }
-    socketRef.current?.find(matchLang);
+    if (ban && ban.active && ban.severity !== 'warning') {
+      pushToast('error', t.bannedTitle);
+      return;
+    }
+    const client = socketRef.current;
+    if (!client) {
+      pushToast('warning', t.connecting);
+      return;
+    }
+    const sent = client.find(matchLang);
+    if (!sent) {
+      pendingFindLangRef.current = matchLang;
+      setIsConnecting(true);
+      pushToast('info', t.reconnectingBanner);
+      client.reconnectNow();
+    } else {
+      pendingFindLangRef.current = null;
+    }
   };
 
   const handleCancelSearch = () => {
+    pendingFindLangRef.current = null;
     socketRef.current?.cancelSearch();
     setView('landing');
   };
@@ -279,7 +306,14 @@ function AppShell() {
   };
 
   const handleNextStranger = () => {
-    socketRef.current?.find(matchLang);
+    const client = socketRef.current;
+    if (!client) return;
+    if (!client.find(matchLangRef.current)) {
+      pendingFindLangRef.current = matchLangRef.current;
+      setIsConnecting(true);
+      pushToast('info', t.reconnectingBanner);
+      client.reconnectNow();
+    }
   };
 
   const handleLeaveChat = () => {
@@ -365,7 +399,10 @@ function AppShell() {
           onSwitchMode={(m) => setView(m)}
           onOpenLegal={(d) => setLegalDoc(d)}
           onOpenAdmin={() => navigate('/admin')}
-          onRetryAuth={() => {}}
+          onRetryAuth={() => {
+            setIsConnecting(true);
+            socketRef.current?.reconnectNow();
+          }}
         />
       )}
 

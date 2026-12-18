@@ -234,7 +234,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   <button
                     type="button"
                     onClick={onFindStranger}
-                    disabled={settings.maintenanceMode || isBanned || isConnecting}
+                    disabled={settings.maintenanceMode || isBanned}
                     className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[#047857] dark:bg-[#10B981] px-7 text-base font-semibold text-white dark:text-[#031F16] hover:bg-[#065F46] dark:hover:bg-[#059669] active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed transition-all whitespace-nowrap cursor-pointer"
                   >
                     <span>{isConnecting ? t.connecting : t.findStranger}</span>
@@ -258,13 +258,22 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     <p className="text-xs font-medium text-[#52646F] dark:text-[#8EA3AF]">
                       {lang === 'bn' ? 'লাইভ অবস্থা' : 'Live right now'}
                     </p>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0E171C] dark:text-[#F1F5F7]">
-                      <span
-                        className={`h-2 w-2 rounded-full ${counters.connected ? 'bg-[#10B981]' : 'bg-amber-500'}`}
-                        aria-hidden="true"
-                      />
-                      {counters.connected ? t.statusConnected : t.connecting}
-                    </span>
+                    {counters.connected ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0E171C] dark:text-[#F1F5F7]">
+                        <span className="h-2 w-2 rounded-full bg-[#10B981]" aria-hidden="true" />
+                        {t.statusConnected}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onRetryAuth}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                        title={t.retryConnect}
+                      >
+                        <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
+                        {t.connecting}
+                      </button>
+                    )}
                   </div>
 
                   <div className="mt-5 grid grid-cols-3 gap-3 border-b border-[#D9E2E7] dark:border-[#213038] pb-6">
@@ -368,14 +377,33 @@ export const LandingView: React.FC<LandingViewProps> = ({
               ))}
             </div>
 
-            <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:items-center">
+            {!acceptedAge && (
+              <div className="mt-8">
+                <label className="flex min-h-[44px] cursor-pointer items-start gap-3 text-sm text-[#354650] dark:text-[#C5D3DB]">
+                  <input
+                    type="checkbox"
+                    checked={acceptedAge}
+                    onChange={(e) => onChangeAge(e.target.checked)}
+                    className="mt-0.5 h-5 w-5 shrink-0 rounded border-[#8EA3AF] accent-[#047857] dark:accent-[#10B981]"
+                  />
+                  <span className="leading-snug">{t.ageCheckLabel}</span>
+                </label>
+                {ageError && (
+                  <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400" role="alert">
+                    {t.ageCheckError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
               <button
                 type="button"
                 onClick={onFindStranger}
-                disabled={settings.maintenanceMode || isBanned || isConnecting}
-                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[#047857] dark:bg-[#10B981] px-7 text-base font-semibold text-white dark:text-[#031F16] hover:bg-[#065F46] dark:hover:bg-[#059669] disabled:opacity-50 cursor-pointer"
+                disabled={settings.maintenanceMode || isBanned}
+                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[#047857] dark:bg-[#10B981] px-7 text-base font-semibold text-white dark:text-[#031F16] hover:bg-[#065F46] dark:hover:bg-[#059669] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
-                <span>{t.findStranger}</span>
+                <span>{isConnecting ? t.connecting : t.findStranger}</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
               <LiveCounterStrip counters={counters} lang={lang} compact />
